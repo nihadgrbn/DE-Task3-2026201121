@@ -1,4 +1,3 @@
-import json
 import time
 import duckdb
 
@@ -20,32 +19,19 @@ WITH monthly_sales AS (
 SELECT * FROM monthly_sales ORDER BY year, month, branch_name
 """
 
-
-def print_tree(node: dict, indent: int = 0) -> None:
-    name = node.get("operator_name") or node.get("name") or "ROOT"
-    timing_ms = float(node.get("operator_timing", 0.0)) * 1000
-    rows = node.get("operator_cardinality", "")
-    extra = node.get("extra_info") or {}
-    detail = ""
-    if isinstance(extra, dict):
-        tbl = extra.get("Table")
-        scan_type = extra.get("Type")
-        if tbl:
-            detail = f" [{tbl} | {scan_type}]"
-    if name not in ("PROJECTION", "Projection"):
-        print(f"{'  ' * indent}- {name}{detail} | rows={rows} | {timing_ms:.2f} ms")
-    for ch in node.get("children", []):
-        print_tree(ch, indent + (0 if name in ("PROJECTION", "Projection") else 1))
+KEEP = ("Total Time", "Data Read", "Hash Join", "Hash Group By", "Order By", "Table:", "Type:", "Row Groups")
 
 
 def run_explain(con: duckdb.DuckDBPyConnection, label: str) -> None:
     t0 = time.perf_counter()
-    raw = con.execute(f"EXPLAIN (ANALYZE, FORMAT JSON) {QUERY}").fetchall()[0][1]
+    text_plan = con.execute(f"EXPLAIN ANALYZE {QUERY}").fetchall()[0][1]
     ms = (time.perf_counter() - t0) * 1000
-    plan = json.loads(raw)
-    total_s = plan.get("latency", 0.0)
-    print(f"\n=== {label} | Total: {total_s*1000:.2f} ms (wall: {ms:.2f} ms) ===")
-    print_tree(plan)
+    print(f"\n=== {label} (wall: {ms:.2f} ms) ===")
+    for line in text_plan.splitlines():
+        if any(k in line for k in KEEP):
+            clean = line.replace("│", " ").replace("╭", " ").replace("─", "").replace("╮", "").strip()
+            if clean:
+                print(" ", clean)
 
 
 def main() -> None:
